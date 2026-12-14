@@ -158,6 +158,7 @@ MIT — use it however you want.
 
 [Sohaib Thiab](https://sohaibthiab.me) — Former CPO, now building AI products in public.
 
+- [Ruling](https://ruling.so) — Independent reviews, pricing, and comparisons for AI agents (also available as a remote [MCP server](https://ruling.so/about#mcp))
 - [strategy-mcp](https://github.com/sohaibt/strategy-mcp) — 12 product strategy frameworks as MCP tools
 - [founder-mode](https://github.com/sohaibt/founder-mode) — Brian Chesky's founder mode operating system as a Claude Code plugin
 - [Mastering Product HQ](https://masteringproducthq.com) — Weekly writing on product leadership
