@@ -1,5 +1,6 @@
 import json
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -27,6 +28,46 @@ def read(relative):
 
 def skill(name):
     return read(f"skills/{name}/SKILL.md")
+
+
+SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+FENCE = re.compile(r"^```")
+LINK = re.compile(r"\[[^]]+\]\(([^)]+)\)")
+SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+
+def markdown_outside_fences(text):
+    lines = []
+    in_fence = False
+    for line in text.splitlines():
+        if FENCE.match(line.strip()):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def parse_frontmatter(text):
+    if not text.startswith("---\n"):
+        raise AssertionError("frontmatter must open with ---")
+    rest = text[4:]
+    end = rest.find("\n---\n")
+    if end < 0:
+        raise AssertionError("frontmatter must close with ---")
+    keys = []
+    data = {}
+    for line in rest[:end].splitlines():
+        if not line.strip():
+            continue
+        if ":" not in line:
+            raise AssertionError(f"invalid frontmatter line: {line}")
+        key, value = line.split(":", 1)
+        keys.append(key)
+        data[key] = value.strip()
+    if len(keys) != len(set(keys)):
+        raise AssertionError("duplicate frontmatter keys")
+    return data
 
 
 class RepositoryTests(unittest.TestCase):
@@ -150,6 +191,53 @@ class RepositoryTests(unittest.TestCase):
         manifest = json.loads(read(".claude-plugin/plugin.json"))
         self.assertEqual(manifest["name"], "agent-pm")
         self.assertIn(f"## {manifest['version']} ", read("CHANGELOG.md"))
+
+    def test_plugin_manifest_required_fields(self):
+        manifest = json.loads(read(".claude-plugin/plugin.json"))
+        for field in ("name", "description", "version", "homepage", "repository", "license"):
+            with self.subTest(field=field):
+                value = manifest.get(field)
+                self.assertIsInstance(value, str)
+                self.assertTrue(value.strip())
+        self.assertRegex(manifest["version"], SEMVER)
+        author = manifest.get("author")
+        self.assertIsInstance(author, dict)
+        self.assertIsInstance(author.get("name"), str)
+        self.assertTrue(author["name"].strip())
+
+    def test_skill_frontmatter_is_complete_and_unique(self):
+        for path in sorted(SKILLS.glob("*/SKILL.md")):
+            with self.subTest(skill=path.parent.name):
+                data = parse_frontmatter(path.read_text(encoding="utf-8"))
+                for field in ("name", "description", "argument-hint"):
+                    self.assertTrue(data.get(field), field)
+
+    def test_extended_local_markdown_links_exist(self):
+        files = [
+            *sorted(SKILLS.glob("*/SKILL.md")),
+            *sorted((ROOT / "references").glob("*.md")),
+            ROOT / "CHANGELOG.md",
+            *sorted((ROOT / "examples" / "billing-support").glob("*.md")),
+        ]
+        for path in files:
+            relative = path.relative_to(ROOT).as_posix()
+            with self.subTest(document=relative):
+                text = markdown_outside_fences(path.read_text(encoding="utf-8"))
+                for target in LINK.findall(text):
+                    if SCHEME.match(target) or target.startswith("#"):
+                        continue
+                    clean = target.split("#", 1)[0]
+                    if not clean:
+                        continue
+                    self.assertTrue(path.parent.joinpath(clean).exists(), f"{relative} -> {target}")
+
+    def test_ds_store_is_ignored_and_untracked(self):
+        ignored = {line.strip() for line in read(".gitignore").splitlines()}
+        self.assertIn(".DS_Store", ignored)
+        if (ROOT / ".git").exists():
+            tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+            names = [name.decode() for name in tracked.split(b"\0") if name]
+            self.assertFalse(any(Path(name).name == ".DS_Store" for name in names))
 
 
 if __name__ == "__main__":
